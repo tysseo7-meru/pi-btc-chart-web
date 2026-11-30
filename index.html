@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>PI/BTC Chart</title>
+<meta name="description" content="Candlestick charts for PI/USDT and BTC/USDT, plus the PI÷BTC price ratio and correlation">
+<meta property="og:title" content="PI/BTC Chart">
+<meta property="og:description" content="PI and BTC price charts and a comparison between them.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://tysseo7-meru.github.io/pi-btc-chart-web/">
+<meta property="og:image" content="https://tysseo7-meru.github.io/pi-btc-chart-web/app-icon.png">
+<meta name="twitter:card" content="summary">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #0b0e13; color: #e8ecf1; font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  body { padding: 10px 10px 24px; }
+  h1 { font-size: 17px; font-weight: 700; }
+  .sub { color: #8b94a3; font-size: 12px; }
+  /* gate */
+  #pi-gate { min-height: 70vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 24px; }
+  #pi-gate .ttl { font-size: 22px; font-weight: 800; }
+  #gateMsg { color: #aab3c0; font-size: 14px; line-height: 1.7; max-width: 420px; }
+  #gateMsg .err { color: #ff7a7a; }
+  /* app */
+  #app { display: block; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  #userLine { color: #8b94a3; font-size: 12px; }
+  .tfrow { display: flex; gap: 6px; margin: 12px 0 8px; flex-wrap: wrap; }
+  .tfbtn { background: #171c26; color: #c6cdd8; border: 1px solid #2a3140; border-radius: 999px; padding: 6px 14px; font-size: 13px; cursor: pointer; }
+  .tfbtn.on { background: #2f6fed; border-color: #2f6fed; color: #fff; font-weight: 700; }
+  #refreshBtn { background: #171c26; color: #c6cdd8; border: 1px solid #2a3140; border-radius: 999px; padding: 6px 14px; font-size: 13px; cursor: pointer; margin-left: auto; }
+  #langBtn { background: #171c26; color: #c6cdd8; border: 1px solid #2a3140; border-radius: 999px; padding: 6px 14px; font-size: 13px; cursor: pointer; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 6px; margin: 6px 0 12px; }
+  .stat { background: #12161f; border: 1px solid #232a38; border-radius: 10px; padding: 8px 10px; }
+  .stat .k { color: #8b94a3; font-size: 11px; }
+  .stat .v { font-size: 16px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .stat .v small { font-size: 11px; font-weight: 400; }
+  .up { color: #2ebd85; } .down { color: #f6465d; }
+  section { background: #12161f; border: 1px solid #232a38; border-radius: 12px; padding: 10px 8px 6px; margin-bottom: 10px; }
+  section h2 { font-size: 14px; margin: 0 2px 2px; display: flex; justify-content: space-between; align-items: baseline; }
+  section h2 .last { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  section .note { color: #8b94a3; font-size: 11px; margin: 0 2px 4px; }
+  canvas { display: block; width: 100%; }
+  #statusLine { color: #8b94a3; font-size: 12px; margin-top: 4px; }
+  #statusLine .err { color: #ff7a7a; }
+  #verTag { color: #4a5262; font-size: 11px; text-align: right; margin-top: 10px; }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <header>
+    <div>
+      <h1>PI/BTC Chart</h1>
+      <div class="sub" id="subLine">PI/USDT &amp; BTC/USDT candlesticks and price ratio</div>
+    </div>
+    <div id="userLine"></div>
+  </header>
+
+  <div class="tfrow" id="tfRow">
+    <button class="tfbtn" data-tf="15m">15m</button>
+    <button class="tfbtn on" data-tf="1H">1H</button>
+    <button class="tfbtn" data-tf="4H">4H</button>
+    <button class="tfbtn" data-tf="1D">1D</button>
+    <button class="tfbtn" data-tf="1W">1W</button>
+    <button id="refreshBtn">Refresh</button>
+    <button id="langBtn">日本語</button>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="k">PI/USDT</div><div class="v" id="stPi">—</div></div>
+    <div class="stat"><div class="k">BTC/USDT</div><div class="v" id="stBtc">—</div></div>
+    <div class="stat"><div class="k" id="kRatio">Ratio PI÷BTC</div><div class="v" id="stRatio">—</div></div>
+    <div class="stat"><div class="k" id="kCorr">Correlation (all)</div><div class="v" id="stCorr">—</div></div>
+    <div class="stat"><div class="k" id="kCorr30">Correlation (last 30)</div><div class="v" id="stCorr30">—</div></div>
+    <div class="stat"><div class="k" id="kRatioChg">Ratio change (all)</div><div class="v" id="stRatioChg">—</div></div>
+  </div>
+
+  <section>
+    <h2>PI/USDT <span class="last" id="lastPi"></span></h2>
+    <canvas id="chPi" height="250"></canvas>
+  </section>
+
+  <section>
+    <h2>BTC/USDT <span class="last" id="lastBtc"></span></h2>
+    <canvas id="chBtc" height="250"></canvas>
+  </section>
+
+  <section>
+    <h2><span id="ratioTitle">Ratio PI÷BTC</span> <span class="last" id="lastRatio"></span></h2>
+    <div class="note" id="ratioNote">Rising ratio = PI is moving stronger than BTC. Falling = PI is moving weaker than BTC. Values are shown multiplied by 1,000,000.</div>
+    <canvas id="chRatio" height="170"></canvas>
+  </section>
+
+  <div id="statusLine">Loading…</div>
+  <div id="verTag">PI/BTC Chart Web v1</div>
+</div>
+
+<script>
+'use strict';
+/* ================= Language (default: English) ================= */
+var LANG = 'en';
+try { LANG = localStorage.getItem('pibtc_lang') || 'en'; } catch (e) { /* keep default */ }
+if (LANG !== 'ja') LANG = 'en';
+var STR = {
+  en: {
+    gateConnecting: 'Connecting to Pi…',
+    gateNoSdk: 'Sign-in is not available in this browser.<br>Please open this app in the Pi Browser.',
+    gateSlow: 'Sign-in is taking a while.<br>Please reopen this app from its link in the Pi Browser.',
+    gateFail: 'Could not sign in.<br>Please open this app from its link in the Pi Browser.',
+    sub: 'PI/USDT & BTC/USDT candlesticks and price ratio',
+    refresh: 'Refresh',
+    kRatio: 'Ratio PI÷BTC',
+    kCorr: 'Correlation (all)',
+    kCorr30: 'Correlation (last 30)',
+    kRatioChg: 'Ratio change (all)',
+    ratioTitle: 'Ratio PI÷BTC',
+    ratioNote: 'Rising ratio = PI is moving stronger than BTC. Falling = PI is moving weaker than BTC. Values are shown multiplied by 1,000,000.',
+    ratioScale: ' (×1M)',
+    loading: 'Loading…',
+    fewData: 'Not enough time-aligned data. Please try another timeframe.',
+    fetched: 'Fetched {time} / {n} bars / Source: OKX (fallback Gate.io)',
+    fetchFail: 'Could not fetch data. Check your connection and tap Refresh.'
+  },
+  ja: {
+    gateConnecting: 'Piに接続しています…',
+    gateNoSdk: 'このブラウザではサインインできません。<br>Piブラウザで開いてください。',
+    gateSlow: 'サインインに時間がかかっています。<br>Piブラウザでこのアプリのリンクから開き直してください。',
+    gateFail: 'サインインできませんでした。<br>Piブラウザでこのアプリのリンクから開いてください。',
+    sub: 'PI/USDT・BTC/USDT ロウソク足と価格比',
+    refresh: '更新',
+    kRatio: '比率 PI÷BTC',
+    kCorr: '相関係数（全期間）',
+    kCorr30: '相関（直近30本）',
+    kRatioChg: '比率の変化（全期間）',
+    ratioTitle: '価格比 PI÷BTC',
+    ratioNote: '比率が上がる＝PIがBTCより強い動き。下がる＝PIがBTCより弱い動き。表示は×100万した値です。',
+    ratioScale: '（×100万）',
+    loading: '読み込み中…',
+    fewData: '時刻の合うデータが不足しています。時間足を変えてお試しください。',
+    fetched: '取得時刻 {time} ／ {n}本 ／ データ: OKX（予備 Gate.io）',
+    fetchFail: 'データを取得できませんでした。通信環境を確認して「更新」を押してください。'
+  }
+};
+var TF_LABEL = { '15m': ['15m', '15分'], '1H': ['1H', '1時間'], '4H': ['4H', '4時間'], '1D': ['1D', '日足'], '1W': ['1W', '週足'] };
+function t(key) { return STR[LANG][key]; }
+var chartsStarted = false;
+
+function applyLang() {
+  document.documentElement.lang = LANG;
+  document.getElementById('subLine').textContent = t('sub');
+  document.getElementById('refreshBtn').textContent = t('refresh');
+  document.getElementById('langBtn').textContent = (LANG === 'en') ? '日本語' : 'English';
+  document.getElementById('kRatio').textContent = t('kRatio');
+  document.getElementById('kCorr').textContent = t('kCorr');
+  document.getElementById('kCorr30').textContent = t('kCorr30');
+  document.getElementById('kRatioChg').textContent = t('kRatioChg');
+  document.getElementById('ratioTitle').textContent = t('ratioTitle');
+  document.getElementById('ratioNote').textContent = t('ratioNote');
+  document.querySelectorAll('.tfbtn').forEach(function (b) {
+    var lab = TF_LABEL[b.getAttribute('data-tf')];
+    if (lab) b.textContent = lab[LANG === 'ja' ? 1 : 0];
+  });
+}
+document.getElementById('langBtn').addEventListener('click', function () {
+  LANG = (LANG === 'en') ? 'ja' : 'en';
+  try { localStorage.setItem('pibtc_lang', LANG); } catch (e) { /* ignore */ }
+  applyLang();
+  if (chartsStarted) loadAll();
+});
+
+window.addEventListener('load', function () { applyLang(); startCharts(); });
+
+/* ================= Chart data ================= */
+var TF = '1H';
+var LIMIT = 300;
+var timer = null;
+
+var OKX_BAR = { '15m': '15m', '1H': '1H', '4H': '4H', '1D': '1D', '1W': '1W' };
+var GATE_INT = { '15m': '15m', '1H': '1h', '4H': '4h', '1D': '1d', '1W': '7d' };
+
+function fetchOkx(instId) {
+  var url = 'https://www.okx.com/api/v5/market/candles?instId=' + instId + '&bar=' + OKX_BAR[TF] + '&limit=' + LIMIT;
+  return fetch(url).then(function (r) { if (!r.ok) throw new Error('okx ' + r.status); return r.json(); })
+    .then(function (j) {
+      if (!j.data || !j.data.length) throw new Error('okx empty');
+      return j.data.map(function (d) {
+        return { t: +d[0], o: +d[1], h: +d[2], l: +d[3], c: +d[4], v: +d[5] };
+      }).sort(function (a, b) { return a.t - b.t; });
+    });
+}
+
+function fetchGate(pair) {
+  var url = 'https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=' + pair + '&interval=' + GATE_INT[TF] + '&limit=' + LIMIT;
+  return fetch(url).then(function (r) { if (!r.ok) throw new Error('gate ' + r.status); return r.json(); })
+    .then(function (arr) {
+      if (!arr || !arr.length) throw new Error('gate empty');
+      /* Gate fields: [ts(sec), quoteVol, close, high, low, open, baseVol, finished] */
+      return arr.map(function (d) {
+        return { t: +d[0] * 1000, o: +d[5], h: +d[3], l: +d[4], c: +d[2], v: +d[6] };
+      }).sort(function (a, b) { return a.t - b.t; });
+    });
+}
+
+function fetchPair(okxId, gatePair) {
+  return fetchOkx(okxId).catch(function () { return fetchGate(gatePair); });
+}
+
+function fmtPrice(x) {
+  if (x >= 1000) return x.toLocaleString('en-US', { maximumFractionDigits: 0 });
+  if (x >= 1) return x.toFixed(3);
+  if (x >= 0.01) return x.toFixed(5);
+  return x.toFixed(7);
+}
+function fmtPct(x) { return (x >= 0 ? '+' : '') + (x * 100).toFixed(2) + '%'; }
+
+function pearson(xs, ys) {
+  var n = xs.length; if (n < 3) return null;
+  var mx = 0, my = 0, i;
+  for (i = 0; i < n; i++) { mx += xs[i]; my += ys[i]; }
+  mx /= n; my /= n;
+  var sxy = 0, sxx = 0, syy = 0;
+  for (i = 0; i < n; i++) { var dx = xs[i] - mx, dy = ys[i] - my; sxy += dx * dy; sxx += dx * dx; syy += dy * dy; }
+  if (sxx === 0 || syy === 0) return null;
+  return sxy / Math.sqrt(sxx * syy);
+}
+
+/* ================= Drawing ================= */
+function setupCanvas(cv, hCss) {
+  var dpr = window.devicePixelRatio || 1;
+  var w = cv.clientWidth || cv.parentElement.clientWidth - 16;
+  cv.style.height = hCss + 'px';
+  cv.width = Math.round(w * dpr); cv.height = Math.round(hCss * dpr);
+  var ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx: ctx, w: w, h: hCss };
+}
+var AXIS_W = 58;
+
+function drawGrid(ctx, w, top, height, min, max, fmt) {
+  ctx.strokeStyle = '#1d2330'; ctx.fillStyle = '#788294'; ctx.font = '10px sans-serif'; ctx.lineWidth = 1;
+  var rows = 4;
+  for (var i = 0; i <= rows; i++) {
+    var y = top + height * i / rows;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w - AXIS_W, y); ctx.stroke();
+    var val = max - (max - min) * i / rows;
+    ctx.fillText(fmt(val), w - AXIS_W + 5, y + 3);
+  }
+}
+
+function drawTimeAxis(ctx, w, top, series) {
+  ctx.fillStyle = '#788294'; ctx.font = '10px sans-serif';
+  var n = series.length, plotW = w - AXIS_W;
+  var step = Math.max(1, Math.floor(n / 4));
+  for (var i = 0; i < n; i += step) {
+    var x = plotW * (i + 0.5) / n;
+    var d = new Date(series[i].t);
+    var label = (TF === '1D' || TF === '1W')
+      ? (d.getMonth() + 1) + '/' + d.getDate()
+      : (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':00';
+    ctx.fillText(label, Math.max(0, x - 18), top + 12);
+  }
+}
+
+function drawCandles(cv, series) {
+  var s = setupCanvas(cv, 250), ctx = s.ctx, w = s.w, h = s.h;
+  var plotW = w - AXIS_W, priceH = Math.round((h - 16) * 0.78), volH = (h - 16) - priceH;
+  var min = Infinity, max = -Infinity, vmax = 0, i;
+  for (i = 0; i < series.length; i++) { min = Math.min(min, series[i].l); max = Math.max(max, series[i].h); vmax = Math.max(vmax, series[i].v); }
+  if (max === min) { max = min + 1; }
+  var pad = (max - min) * 0.06; max += pad; min -= pad;
+  drawGrid(ctx, w, 0, priceH, min, max, fmtPrice);
+  var n = series.length, bw = plotW / n, bodyW = Math.max(1, Math.floor(bw * 0.62));
+  function Y(p) { return priceH - (p - min) / (max - min) * priceH; }
+  for (i = 0; i < n; i++) {
+    var c = series[i], x = bw * i + bw / 2, up = c.c >= c.o;
+    ctx.strokeStyle = up ? '#2ebd85' : '#f6465d'; ctx.fillStyle = ctx.strokeStyle;
+    ctx.beginPath(); ctx.moveTo(x, Y(c.h)); ctx.lineTo(x, Y(c.l)); ctx.stroke();
+    var yO = Y(c.o), yC = Y(c.c);
+    ctx.fillRect(x - bodyW / 2, Math.min(yO, yC), bodyW, Math.max(1, Math.abs(yC - yO)));
+    if (vmax > 0) {
+      var vh = c.v / vmax * (volH - 4);
+      ctx.globalAlpha = 0.55;
+      ctx.fillRect(x - bodyW / 2, priceH + (volH - vh), bodyW, vh);
+      ctx.globalAlpha = 1;
+    }
+  }
+  /* last price dashed line */
+  var last = series[n - 1];
+  ctx.strokeStyle = '#5a6480';
+  ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(0, Y(last.c)); ctx.lineTo(plotW, Y(last.c)); ctx.stroke(); ctx.setLineDash([]);
+  drawTimeAxis(ctx, w, h - 14, series);
+}
+
+function drawLine(cv, series) {
+  var s = setupCanvas(cv, 170), ctx = s.ctx, w = s.w, h = s.h;
+  var plotW = w - AXIS_W, plotH = h - 16;
+  var min = Infinity, max = -Infinity, i;
+  for (i = 0; i < series.length; i++) { min = Math.min(min, series[i].c); max = Math.max(max, series[i].c); }
+  if (max === min) { max = min + 1; }
+  var pad = (max - min) * 0.08; max += pad; min -= pad;
+  drawGrid(ctx, w, 0, plotH, min, max, function (v) { return (v * 1e6).toFixed(3); });
+  var n = series.length;
+  function X(i) { return plotW * (i + 0.5) / n; }
+  function Y(p) { return plotH - (p - min) / (max - min) * plotH; }
+  ctx.beginPath();
+  for (i = 0; i < n; i++) { if (i === 0) ctx.moveTo(X(i), Y(series[i].c)); else ctx.lineTo(X(i), Y(series[i].c)); }
+  ctx.strokeStyle = '#f0b90b'; ctx.lineWidth = 1.6; ctx.stroke();
+  ctx.lineTo(X(n - 1), plotH); ctx.lineTo(X(0), plotH); ctx.closePath();
+  ctx.fillStyle = 'rgba(240,185,11,0.10)'; ctx.fill();
+  drawTimeAxis(ctx, w, h - 14, series);
+}
+
+/* ================= Main flow ================= */
+function setStatus(html, isErr) {
+  document.getElementById('statusLine').innerHTML = isErr ? '<span class="err">' + html + '</span>' : html;
+}
+
+function loadAll() {
+  setStatus(t('loading'));
+  Promise.all([fetchPair('PI-USDT', 'PI_USDT'), fetchPair('BTC-USDT', 'BTC_USDT')]).then(function (res) {
+    var pi = res[0], btc = res[1];
+    var btcByT = {};
+    btc.forEach(function (b) { btcByT[b.t] = b; });
+    var aligned = pi.filter(function (p) { return btcByT[p.t]; });
+    if (aligned.length < 10) { setStatus(t('fewData'), true); return; }
+    var btcAligned = aligned.map(function (p) { return btcByT[p.t]; });
+    var ratio = aligned.map(function (p, i) { return { t: p.t, c: p.c / btcAligned[i].c }; });
+
+    drawCandles(document.getElementById('chPi'), aligned);
+    drawCandles(document.getElementById('chBtc'), btcAligned);
+    drawLine(document.getElementById('chRatio'), ratio);
+
+    var lastPi = aligned[aligned.length - 1], lastBtc = btcAligned[btcAligned.length - 1];
+    var lastRatio = ratio[ratio.length - 1].c;
+    document.getElementById('lastPi').textContent = fmtPrice(lastPi.c) + ' USDT';
+    document.getElementById('lastBtc').textContent = fmtPrice(lastBtc.c) + ' USDT';
+    document.getElementById('lastRatio').textContent = (lastRatio * 1e6).toFixed(3) + t('ratioScale');
+    document.getElementById('stPi').innerHTML = fmtPrice(lastPi.c) + ' <small>USDT</small>';
+    document.getElementById('stBtc').innerHTML = fmtPrice(lastBtc.c) + ' <small>USDT</small>';
+    document.getElementById('stRatio').textContent = (lastRatio * 1e6).toFixed(3);
+
+    /* correlation of log returns */
+    var rp = [], rb = [], i;
+    for (i = 1; i < aligned.length; i++) {
+      rp.push(Math.log(aligned[i].c / aligned[i - 1].c));
+      rb.push(Math.log(btcAligned[i].c / btcAligned[i - 1].c));
+    }
+    var corr = pearson(rp, rb);
+    var corr30 = pearson(rp.slice(-30), rb.slice(-30));
+    document.getElementById('stCorr').textContent = (corr === null) ? '—' : corr.toFixed(2);
+    document.getElementById('stCorr30').textContent = (corr30 === null) ? '—' : corr30.toFixed(2);
+
+    var chg = ratio[ratio.length - 1].c / ratio[0].c - 1;
+    var chgEl = document.getElementById('stRatioChg');
+    chgEl.textContent = fmtPct(chg);
+    chgEl.className = 'v ' + (chg >= 0 ? 'up' : 'down');
+
+    var now = new Date();
+    setStatus(t('fetched').replace('{time}', now.toLocaleString(LANG === 'ja' ? 'ja-JP' : 'en-US')).replace('{n}', aligned.length));
+  }).catch(function (e) {
+    setStatus(t('fetchFail'), true);
+  });
+}
+
+function startCharts() {
+  chartsStarted = true;
+  loadAll();
+  if (timer) clearInterval(timer);
+  timer = setInterval(loadAll, 65000);
+  document.getElementById('refreshBtn').addEventListener('click', loadAll);
+  document.getElementById('tfRow').addEventListener('click', function (ev) {
+    var btn = ev.target.closest('.tfbtn'); if (!btn) return;
+    document.querySelectorAll('.tfbtn').forEach(function (b) { b.classList.remove('on'); });
+    btn.classList.add('on');
+    TF = btn.getAttribute('data-tf');
+    loadAll();
+  });
+  var resizeT = null;
+  window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(loadAll, 300); });
+}
+</script>
+</body>
+</html>
