@@ -41,7 +41,7 @@
   section h2 { font-size: 14px; margin: 0 2px 2px; display: flex; justify-content: space-between; align-items: baseline; }
   section h2 .last { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
   section .note { color: #8b94a3; font-size: 11px; margin: 0 2px 4px; }
-  canvas { display: block; width: 100%; }
+  canvas { display: block; width: 100%; touch-action: none; }
   #statusLine { color: #8b94a3; font-size: 12px; margin-top: 4px; }
   #statusLine .err { color: #ff7a7a; }
   #verTag { color: #4a5262; font-size: 11px; text-align: right; margin-top: 10px; }
@@ -77,6 +77,8 @@
     <div class="stat"><div class="k" id="kRatioChg">Ratio change (all)</div><div class="v" id="stRatioChg">—</div></div>
   </div>
 
+  <div class="sub" id="gestureHint" style="margin:0 2px 8px;"></div>
+
   <section>
     <h2>PI/USDT <span class="last" id="lastPi"></span></h2>
     <canvas id="chPi" height="250"></canvas>
@@ -94,7 +96,7 @@
   </section>
 
   <div id="statusLine">Loading…</div>
-  <div id="verTag">PI/BTC Chart Web v1</div>
+  <div id="verTag">PI/BTC Chart Web v2</div>
 </div>
 
 <script>
@@ -121,7 +123,8 @@ var STR = {
     loading: 'Loading…',
     fewData: 'Not enough time-aligned data. Please try another timeframe.',
     fetched: 'Fetched {time} / {n} bars / Source: OKX (fallback Gate.io)',
-    fetchFail: 'Could not fetch data. Check your connection and tap Refresh.'
+    fetchFail: 'Could not fetch data. Check your connection and tap Refresh.',
+    hint: 'Pinch a chart to zoom the period in or out, swipe to move through time. Double-tap resets.'
   },
   ja: {
     gateConnecting: 'Piに接続しています…',
@@ -140,7 +143,8 @@ var STR = {
     loading: '読み込み中…',
     fewData: '時刻の合うデータが不足しています。時間足を変えてお試しください。',
     fetched: '取得時刻 {time} ／ {n}本 ／ データ: OKX（予備 Gate.io）',
-    fetchFail: 'データを取得できませんでした。通信環境を確認して「更新」を押してください。'
+    fetchFail: 'データを取得できませんでした。通信環境を確認して「更新」を押してください。',
+    hint: 'チャートをピンチすると期間を拡大・縮小、スワイプで前後の期間へ移動できます。ダブルタップで全体表示に戻ります。'
   }
 };
 var TF_LABEL = { '15m': ['15m', '15分'], '1H': ['1H', '1時間'], '4H': ['4H', '4時間'], '1D': ['1D', '日足'], '1W': ['1W', '週足'] };
@@ -158,6 +162,7 @@ function applyLang() {
   document.getElementById('kRatioChg').textContent = t('kRatioChg');
   document.getElementById('ratioTitle').textContent = t('ratioTitle');
   document.getElementById('ratioNote').textContent = t('ratioNote');
+  document.getElementById('gestureHint').textContent = t('hint');
   document.querySelectorAll('.tfbtn').forEach(function (b) {
     var lab = TF_LABEL[b.getAttribute('data-tf')];
     if (lab) b.textContent = lab[LANG === 'ja' ? 1 : 0];
@@ -317,6 +322,52 @@ function setStatus(html, isErr) {
   document.getElementById('statusLine').innerHTML = isErr ? '<span class="err">' + html + '</span>' : html;
 }
 
+var DATA = null;
+var viewCount = 0; /* visible bars; 0 = all */
+var viewEnd = 0;   /* right-edge position; 0 = latest */
+
+function effTotal() { return DATA ? DATA.pi.length : 0; }
+function effCount() { var n = effTotal(); return (viewCount > 0) ? Math.min(viewCount, n) : n; }
+function effEnd() { var n = effTotal(); var e = (viewEnd > 0) ? Math.min(viewEnd, n) : n; return Math.max(e, effCount()); }
+
+function render() {
+  if (!DATA) return;
+  var end = effEnd(), start = end - effCount();
+  var aligned = DATA.pi.slice(start, end);
+  var btcAligned = DATA.btc.slice(start, end);
+  var ratio = DATA.ratio.slice(start, end);
+
+  drawCandles(document.getElementById('chPi'), aligned);
+  drawCandles(document.getElementById('chBtc'), btcAligned);
+  drawLine(document.getElementById('chRatio'), ratio);
+
+  var lastPi = aligned[aligned.length - 1], lastBtc = btcAligned[btcAligned.length - 1];
+  var lastRatio = ratio[ratio.length - 1].c;
+  document.getElementById('lastPi').textContent = fmtPrice(lastPi.c) + ' USDT';
+  document.getElementById('lastBtc').textContent = fmtPrice(lastBtc.c) + ' USDT';
+  document.getElementById('lastRatio').textContent = (lastRatio * 1e6).toFixed(3) + t('ratioScale');
+  document.getElementById('stPi').innerHTML = fmtPrice(lastPi.c) + ' <small>USDT</small>';
+  document.getElementById('stBtc').innerHTML = fmtPrice(lastBtc.c) + ' <small>USDT</small>';
+  document.getElementById('stRatio').textContent = (lastRatio * 1e6).toFixed(3);
+
+  var rp = [], rb = [], i;
+  for (i = 1; i < aligned.length; i++) {
+    rp.push(Math.log(aligned[i].c / aligned[i - 1].c));
+    rb.push(Math.log(btcAligned[i].c / btcAligned[i - 1].c));
+  }
+  var corr = pearson(rp, rb);
+  var corr30 = pearson(rp.slice(-30), rb.slice(-30));
+  document.getElementById('stCorr').textContent = (corr === null) ? '—' : corr.toFixed(2);
+  document.getElementById('stCorr30').textContent = (corr30 === null) ? '—' : corr30.toFixed(2);
+
+  var chg = ratio[ratio.length - 1].c / ratio[0].c - 1;
+  var chgEl = document.getElementById('stRatioChg');
+  chgEl.textContent = fmtPct(chg);
+  chgEl.className = 'v ' + (chg >= 0 ? 'up' : 'down');
+
+  setStatus(t('fetched').replace('{time}', DATA.time.toLocaleString(LANG === 'ja' ? 'ja-JP' : 'en-US')).replace('{n}', aligned.length));
+}
+
 function loadAll() {
   setStatus(t('loading'));
   Promise.all([fetchPair('PI-USDT', 'PI_USDT'), fetchPair('BTC-USDT', 'BTC_USDT')]).then(function (res) {
@@ -327,45 +378,77 @@ function loadAll() {
     if (aligned.length < 10) { setStatus(t('fewData'), true); return; }
     var btcAligned = aligned.map(function (p) { return btcByT[p.t]; });
     var ratio = aligned.map(function (p, i) { return { t: p.t, c: p.c / btcAligned[i].c }; });
-
-    drawCandles(document.getElementById('chPi'), aligned);
-    drawCandles(document.getElementById('chBtc'), btcAligned);
-    drawLine(document.getElementById('chRatio'), ratio);
-
-    var lastPi = aligned[aligned.length - 1], lastBtc = btcAligned[btcAligned.length - 1];
-    var lastRatio = ratio[ratio.length - 1].c;
-    document.getElementById('lastPi').textContent = fmtPrice(lastPi.c) + ' USDT';
-    document.getElementById('lastBtc').textContent = fmtPrice(lastBtc.c) + ' USDT';
-    document.getElementById('lastRatio').textContent = (lastRatio * 1e6).toFixed(3) + t('ratioScale');
-    document.getElementById('stPi').innerHTML = fmtPrice(lastPi.c) + ' <small>USDT</small>';
-    document.getElementById('stBtc').innerHTML = fmtPrice(lastBtc.c) + ' <small>USDT</small>';
-    document.getElementById('stRatio').textContent = (lastRatio * 1e6).toFixed(3);
-
-    /* correlation of log returns */
-    var rp = [], rb = [], i;
-    for (i = 1; i < aligned.length; i++) {
-      rp.push(Math.log(aligned[i].c / aligned[i - 1].c));
-      rb.push(Math.log(btcAligned[i].c / btcAligned[i - 1].c));
-    }
-    var corr = pearson(rp, rb);
-    var corr30 = pearson(rp.slice(-30), rb.slice(-30));
-    document.getElementById('stCorr').textContent = (corr === null) ? '—' : corr.toFixed(2);
-    document.getElementById('stCorr30').textContent = (corr30 === null) ? '—' : corr30.toFixed(2);
-
-    var chg = ratio[ratio.length - 1].c / ratio[0].c - 1;
-    var chgEl = document.getElementById('stRatioChg');
-    chgEl.textContent = fmtPct(chg);
-    chgEl.className = 'v ' + (chg >= 0 ? 'up' : 'down');
-
-    var now = new Date();
-    setStatus(t('fetched').replace('{time}', now.toLocaleString(LANG === 'ja' ? 'ja-JP' : 'en-US')).replace('{n}', aligned.length));
+    DATA = { pi: aligned, btc: btcAligned, ratio: ratio, time: new Date() };
+    render();
   }).catch(function (e) {
     setStatus(t('fetchFail'), true);
   });
 }
 
+/* ---- zoom & pan: pinch / swipe on any chart (shared by all three) ---- */
+function setViewCount(n) {
+  var total = effTotal(); if (!total) return;
+  viewCount = Math.max(20, Math.min(total, Math.round(n)));
+  if (viewCount >= total) { viewCount = 0; viewEnd = 0; }
+}
+function panBy(dxPx, plotW) {
+  var total = effTotal(); if (!total) return;
+  var count = effCount();
+  if (count >= total) return;
+  var shift = Math.round(dxPx * count / Math.max(50, plotW));
+  if (!shift) return;
+  var end = Math.max(count, Math.min(total, effEnd() - shift));
+  viewEnd = (end >= total) ? 0 : end;
+}
+function resetView() { viewCount = 0; viewEnd = 0; render(); }
+
+function attachGestures(cv) {
+  var pointers = {};
+  var pinchDist = 0, pinchCount = 0;
+  var downX = 0, downY = 0, lastX = 0, downT = 0, lastTapT = 0;
+  function dist2() { var p = Object.values(pointers); return Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); }
+  cv.addEventListener('pointerdown', function (e) {
+    pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+    try { cv.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    var n = Object.keys(pointers).length;
+    if (n === 2) { pinchDist = dist2(); pinchCount = effCount(); }
+    else if (n === 1) { downX = lastX = e.clientX; downY = e.clientY; downT = Date.now(); }
+    e.preventDefault();
+  });
+  cv.addEventListener('pointermove', function (e) {
+    if (!pointers[e.pointerId]) return;
+    pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+    var n = Object.keys(pointers).length;
+    if (n === 2 && pinchDist > 0) {
+      var d = dist2();
+      if (d > 0) { setViewCount(pinchCount * pinchDist / d); render(); }
+    } else if (n === 1) {
+      var dx = e.clientX - lastX; lastX = e.clientX;
+      if (dx) { panBy(dx, cv.clientWidth - 58); render(); }
+    }
+    e.preventDefault();
+  });
+  cv.addEventListener('pointerup', function (e) {
+    var wasTap = !!pointers[e.pointerId] && Math.hypot(e.clientX - downX, e.clientY - downY) < 10 && (Date.now() - downT) < 300;
+    delete pointers[e.pointerId];
+    if (wasTap && Object.keys(pointers).length === 0) {
+      var now = Date.now();
+      if (now - lastTapT < 350) { resetView(); lastTapT = 0; } else { lastTapT = now; }
+    }
+  });
+  cv.addEventListener('pointercancel', function (e) { delete pointers[e.pointerId]; });
+  cv.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    setViewCount(effCount() * (e.deltaY > 0 ? 1.15 : 0.87));
+    render();
+  }, { passive: false });
+}
+
 function startCharts() {
   chartsStarted = true;
+  attachGestures(document.getElementById('chPi'));
+  attachGestures(document.getElementById('chBtc'));
+  attachGestures(document.getElementById('chRatio'));
   loadAll();
   if (timer) clearInterval(timer);
   timer = setInterval(loadAll, 65000);
@@ -375,10 +458,11 @@ function startCharts() {
     document.querySelectorAll('.tfbtn').forEach(function (b) { b.classList.remove('on'); });
     btn.classList.add('on');
     TF = btn.getAttribute('data-tf');
+    viewCount = 0; viewEnd = 0;
     loadAll();
   });
   var resizeT = null;
-  window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(loadAll, 300); });
+  window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { if (DATA) render(); else loadAll(); }, 300); });
 }
 </script>
 </body>
