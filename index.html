@@ -109,8 +109,14 @@
     <canvas id="chVol" height="170"></canvas>
   </section>
 
+  <section>
+    <h2><span id="corrTitle">Rolling correlation (30 bars)</span> <span class="last" id="lastCorr"></span></h2>
+    <div class="note" id="corrNote">Correlation of PI and BTC price changes over the past 30 bars at each point. +1 means moving together, 0 means unrelated, -1 means moving opposite.</div>
+    <canvas id="chCorr" height="170"></canvas>
+  </section>
+
   <div id="statusLine">Loading…</div>
-  <div id="verTag">PI/BTC Chart Web v5</div>
+  <div id="verTag">PI/BTC Chart Web v6</div>
 </div>
 
 <script>
@@ -136,6 +142,8 @@ var STR = {
     ratioScale: ' (×1M)',
     volTitle: 'Volatility ratio PI ÷ BTC (24 bars)',
     volNote: 'How many times larger PI\'s average move is than BTC\'s, over the past 24 bars at each point. 1.0 means the same size.',
+    corrTitle: 'Rolling correlation (30 bars)',
+    corrNote: 'Correlation of PI and BTC price changes over the past 30 bars at each point. +1 means moving together, 0 means unrelated, -1 means moving opposite.',
     loading: 'Loading…',
     fewData: 'Not enough time-aligned data. Please try another timeframe.',
     fetched: 'Fetched {time} / {n} bars / Source: OKX (fallback Gate.io)',
@@ -158,6 +166,8 @@ var STR = {
     ratioScale: '（×100万）',
     volTitle: '変動の比率 PI÷BTC（24本）',
     volNote: '各時点で、過去24本のPIの平均の動きがBTCの何倍かを示します。1.0で同じ大きさです。',
+    corrTitle: 'ローリング相関（30本）',
+    corrNote: '各時点で、過去30本のPIとBTCの値動きの相関です。+1で同じ向き、0で無関係、−1で逆向きです。',
     loading: '読み込み中…',
     fewData: '時刻の合うデータが不足しています。時間足を変えてお試しください。',
     fetched: '取得時刻 {time} ／ {n}本 ／ データ: OKX（予備 Gate.io）',
@@ -183,6 +193,8 @@ function applyLang() {
   document.getElementById('gestureHint').textContent = t('hint');
   document.getElementById('volTitle').textContent = t('volTitle');
   document.getElementById('volNote').textContent = t('volNote');
+  document.getElementById('corrTitle').textContent = t('corrTitle');
+  document.getElementById('corrNote').textContent = t('corrNote');
   document.querySelectorAll('.tfbtn').forEach(function (b) {
     var lab = TF_LABEL[b.getAttribute('data-tf')];
     if (lab) b.textContent = lab[LANG === 'ja' ? 1 : 0];
@@ -360,6 +372,24 @@ function drawVol(cv, series) {
   drawTimeAxis(ctx, w, h - 14, series);
 }
 
+function drawCorr(cv, series) {
+  var s = setupCanvas(cv, 170), ctx = s.ctx, w = s.w, h = s.h;
+  var plotW = w - AXIS_W, plotH = h - 16;
+  var min = -1, max = 1;
+  drawGrid(ctx, w, 0, plotH, min, max, function (v) { return v.toFixed(1); });
+  var n = series.length;
+  function X(i) { return plotW * (i + 0.5) / n; }
+  function Y(p) { return plotH - (p - min) / (max - min) * plotH; }
+  ctx.strokeStyle = '#5a6480'; ctx.setLineDash([4, 4]);
+  ctx.beginPath(); ctx.moveTo(0, Y(0)); ctx.lineTo(plotW, Y(0)); ctx.stroke(); ctx.setLineDash([]);
+  ctx.beginPath();
+  for (var i = 0; i < n; i++) { if (i === 0) ctx.moveTo(X(i), Y(series[i].c)); else ctx.lineTo(X(i), Y(series[i].c)); }
+  ctx.strokeStyle = '#a78bfa'; ctx.lineWidth = 1.6; ctx.stroke();
+  ctx.lineTo(X(n - 1), plotH); ctx.lineTo(X(0), plotH); ctx.closePath();
+  ctx.fillStyle = 'rgba(167,139,250,0.10)'; ctx.fill();
+  drawTimeAxis(ctx, w, h - 14, series);
+}
+
 /* ================= Main flow ================= */
 function setStatus(html, isErr) {
   document.getElementById('statusLine').innerHTML = isErr ? '<span class="err">' + html + '</span>' : html;
@@ -400,6 +430,33 @@ function render() {
   if (volSeries.length > 1) {
     drawVol(document.getElementById('chVol'), volSeries);
     document.getElementById('lastVol').textContent = '×' + volSeries[volSeries.length - 1].c.toFixed(2);
+  }
+
+  /* rolling 30-bar Pearson correlation of log returns */
+  var corrFull = [];
+  for (var ci = 0; ci < DATA.pi.length; ci++) {
+    if (ci < 30) { corrFull.push(null); continue; }
+    var xs = [], ys = [], ck;
+    for (ck = ci - 29; ck <= ci; ck++) {
+      xs.push(Math.log(DATA.pi[ck].c / DATA.pi[ck - 1].c));
+      ys.push(Math.log(DATA.btc[ck].c / DATA.btc[ck - 1].c));
+    }
+    var mx = 0, my = 0;
+    for (ck = 0; ck < 30; ck++) { mx += xs[ck]; my += ys[ck]; }
+    mx /= 30; my /= 30;
+    var sxy = 0, sxx = 0, syy = 0;
+    for (ck = 0; ck < 30; ck++) {
+      var dx = xs[ck] - mx, dy = ys[ck] - my;
+      sxy += dx * dy; sxx += dx * dx; syy += dy * dy;
+    }
+    corrFull.push((sxx > 0 && syy > 0) ? { t: DATA.pi[ci].t, c: sxy / Math.sqrt(sxx * syy) } : null);
+  }
+  var corrSeries = [];
+  for (var cj = start; cj < end; cj++) { if (corrFull[cj]) corrSeries.push(corrFull[cj]); }
+  if (corrSeries.length > 1) {
+    drawCorr(document.getElementById('chCorr'), corrSeries);
+    var lv = corrSeries[corrSeries.length - 1].c;
+    document.getElementById('lastCorr').textContent = (lv >= 0 ? '+' : '') + lv.toFixed(2);
   }
 
   var lastPi = aligned[aligned.length - 1], lastBtc = btcAligned[btcAligned.length - 1];
@@ -511,6 +568,7 @@ function startCharts() {
   attachGestures(document.getElementById('chBtc'));
   attachGestures(document.getElementById('chRatio'));
   attachGestures(document.getElementById('chVol'));
+  attachGestures(document.getElementById('chCorr'));
   loadAll();
   if (timer) clearInterval(timer);
   timer = setInterval(loadAll, 65000);
