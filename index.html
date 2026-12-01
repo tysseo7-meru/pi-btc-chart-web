@@ -116,7 +116,7 @@
   </section>
 
   <div id="statusLine">Loading…</div>
-  <div id="verTag">PI/BTC Chart Web v6</div>
+  <div id="verTag">PI/BTC Chart Web v7</div>
 </div>
 
 <script>
@@ -459,8 +459,9 @@ function render() {
     document.getElementById('lastCorr').textContent = (lv >= 0 ? '+' : '') + lv.toFixed(2);
   }
 
-  var lastPi = aligned[aligned.length - 1], lastBtc = btcAligned[btcAligned.length - 1];
-  var lastRatio = ratio[ratio.length - 1].c;
+  /* price displays always use the latest bar of the full series, not the visible window */
+  var lastPi = DATA.pi[DATA.pi.length - 1], lastBtc = DATA.btc[DATA.btc.length - 1];
+  var lastRatio = DATA.ratio[DATA.ratio.length - 1].c;
   document.getElementById('lastPi').textContent = fmtPrice(lastPi.c) + ' USDT';
   document.getElementById('lastBtc').textContent = fmtPrice(lastBtc.c) + ' USDT';
   document.getElementById('lastRatio').textContent = (lastRatio * 1e6).toFixed(3) + t('ratioScale');
